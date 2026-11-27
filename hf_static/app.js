@@ -14,7 +14,7 @@ const localMailLog = [];
 
 function getBackendUrl() {
   const el = document.getElementById("otp-api-url");
-  return (el ? el.value : "http://127.0.0.1:8010").trim().replace(/\/+$/, "");
+  return (el ? el.value : "https://skill-forge-otp-backend.onrender.com").trim().replace(/\/+$/, "");
 }
 
 async function triggerMail(event, recipients, payload = {}) {
@@ -144,7 +144,7 @@ async function initState() {
     try {
       state = JSON.parse(raw);
       return;
-    } catch (_) {}
+    } catch (_) { }
   }
   state = await createSeedState();
   saveState();
@@ -203,10 +203,10 @@ function renderAll() {
 
   document.getElementById("jobs-list").innerHTML = filteredJobs.length
     ? filteredJobs
-        .map((j) => {
-          const match = isCandidate ? analyzeMatch(user.cv || "", j.jd) : null;
-          const already = appliedSet.has(j.id);
-          return `
+      .map((j) => {
+        const match = isCandidate ? analyzeMatch(user.cv || "", j.jd) : null;
+        const already = appliedSet.has(j.id);
+        return `
           <div class="glass rounded-2xl p-4 space-y-2.5">
             <div class="flex flex-wrap justify-between items-start gap-2">
               <div>
@@ -216,17 +216,16 @@ function renderAll() {
               ${match ? `<span class="px-2.5 py-1 rounded-full bg-green-500/20 border border-green-500/40 text-green-300 font-bold">ATS ${match.score}%</span>` : ""}
             </div>
             <p class="text-gray-300 leading-relaxed">${j.jd}</p>
-            ${
-              isCandidate
-                ? `<div class="flex flex-wrap gap-2 pt-1">
+            ${isCandidate
+            ? `<div class="flex flex-wrap gap-2 pt-1">
                     <button class="apply-btn px-3 py-1.5 rounded-lg ${already ? "bg-green-500/15 text-green-400 border border-green-500/30 cursor-not-allowed" : "bg-green-500 text-black font-bold hover:bg-green-400"}" data-id="${j.id}" ${already ? "disabled" : ""}>${already ? "✓ APPLIED" : "1-CLICK APPLY"}</button>
                     <button class="tailor-btn px-3 py-1.5 rounded-lg bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-500 hover:text-black" data-id="${j.id}">TAILOR CV</button>
                   </div>`
-                : ""
-            }
+            : ""
+          }
           </div>`;
-        })
-        .join("")
+      })
+      .join("")
     : `<div class="glass rounded-2xl p-6 text-gray-500 text-center">No matching roles found.</div>`;
 
   document.querySelectorAll(".apply-btn").forEach((b) => {
@@ -267,9 +266,9 @@ function renderAll() {
   const myApps = state.applications.filter((a) => a.candidateEmail === currentUser);
   document.getElementById("my-apps-list").innerHTML = myApps.length
     ? myApps
-        .map((a) => {
-          const j = state.jobs.find((x) => x.id === a.jobId);
-          return `
+      .map((a) => {
+        const j = state.jobs.find((x) => x.id === a.jobId);
+        return `
           <div class="p-2.5 rounded-lg bg-black/50 border border-white/10">
             <div class="text-white font-bold">${j ? j.title : a.jobId}</div>
             <div class="flex justify-between text-[10px] mt-1">
@@ -277,15 +276,15 @@ function renderAll() {
               <span class="text-green-400">${a.status}</span>
             </div>
           </div>`;
-        })
-        .join("")
+      })
+      .join("")
     : `<div class="text-gray-500">No applications yet.</div>`;
 
   // My Submitted Reports
   const myReps = state.issues.filter((i) => i.reporter === currentUser);
   document.getElementById("my-reports-list").innerHTML = myReps.length
     ? myReps
-        .map((r) => `
+      .map((r) => `
           <div class="p-3 rounded-lg bg-black/50 border border-white/10">
             <div class="flex justify-between">
               <strong class="text-white">${r.id} • ${r.type}</strong>
@@ -293,7 +292,7 @@ function renderAll() {
             </div>
             <p class="text-gray-300 mt-1">${r.description}</p>
           </div>`)
-        .join("")
+      .join("")
     : `<div class="text-gray-500">No issues reported.</div>`;
 
   // --- RECRUITER CONSOLE (RECRUITER ONLY) ---
@@ -301,9 +300,9 @@ function renderAll() {
     const myJobs = state.jobs.filter((j) => j.owner === currentUser);
     document.getElementById("recruiter-jobs-list").innerHTML = myJobs.length
       ? myJobs
-          .map((j) => {
-            const cnt = state.applications.filter((a) => a.jobId === j.id).length;
-            return `
+        .map((j) => {
+          const cnt = state.applications.filter((a) => a.jobId === j.id).length;
+          return `
             <div class="p-3 rounded-xl bg-black/50 border border-white/10 flex flex-wrap justify-between items-center gap-2">
               <div>
                 <div class="text-white font-bold">${j.title} <span class="text-[10px] ${j.status === "OPEN" ? "text-green-400" : "text-red-400"}">[${j.status}]</span></div>
@@ -315,8 +314,8 @@ function renderAll() {
                 <button class="rec-del-btn px-2 py-1 rounded bg-red-500/20 text-red-300" data-id="${j.id}">DELETE</button>
               </div>
             </div>`;
-          })
-          .join("")
+        })
+        .join("")
       : `<div class="text-gray-500">You have not posted any jobs yet.</div>`;
 
     document.querySelectorAll(".rec-edit-btn").forEach((b) => {
@@ -366,9 +365,9 @@ function renderAll() {
 
     document.getElementById("recruiter-pipeline-list").innerHTML = myPipeline.length
       ? myPipeline
-          .map((a) => {
-            const j = state.jobs.find((x) => x.id === a.jobId);
-            return `
+        .map((a) => {
+          const j = state.jobs.find((x) => x.id === a.jobId);
+          return `
             <div class="p-3 rounded-xl bg-black/50 border border-white/10 flex flex-wrap justify-between items-center gap-2">
               <div>
                 <div class="text-white font-bold">${a.candidateName} <span class="text-green-400">(${a.score}% ATS)</span></div>
@@ -381,8 +380,8 @@ function renderAll() {
                 <button class="app-status-btn px-2 py-1 rounded bg-red-500/20 text-red-300" data-id="${a.id}" data-st="REJECTED">REJECT</button>
               </div>
             </div>`;
-          })
-          .join("")
+        })
+        .join("")
       : `<div class="text-gray-500">No applicants yet.</div>`;
 
     document.querySelectorAll(".app-status-btn").forEach((b) => {
@@ -463,7 +462,7 @@ function renderAll() {
     // Admin Issues Queue
     document.getElementById("adm-issues-list").innerHTML = state.issues.length
       ? state.issues
-          .map((iss) => `
+        .map((iss) => `
           <div class="p-2.5 rounded-lg bg-black/50 border border-white/10 space-y-1.5">
             <div class="flex justify-between items-center">
               <strong class="text-white">${iss.id} • ${iss.type}</strong>
@@ -476,7 +475,7 @@ function renderAll() {
               </select>
             </div>
           </div>`)
-          .join("")
+        .join("")
       : `<div class="text-gray-500">No reported issues.</div>`;
 
     document.querySelectorAll(".adm-iss-sel").forEach((sel) => {
@@ -919,7 +918,7 @@ document.getElementById("btn-mail-log").addEventListener("click", () => {
   const list = document.getElementById("mail-outbox-list");
   list.innerHTML = localMailLog.length
     ? localMailLog
-        .map((m) => `
+      .map((m) => `
         <div class="p-2.5 rounded-lg bg-black/60 border border-white/10">
           <div class="flex justify-between">
             <strong class="text-green-400">${m.event}</strong>
@@ -928,7 +927,7 @@ document.getElementById("btn-mail-log").addEventListener("click", () => {
           <div class="text-gray-300">To: ${m.to}</div>
           <div class="text-[10px] text-gray-400 truncate">${JSON.stringify(m.payload)}</div>
         </div>`)
-        .join("")
+      .join("")
     : `<div class="text-gray-500">No mail events triggered yet.</div>`;
   document.getElementById("mail-modal").classList.remove("hidden");
 });
