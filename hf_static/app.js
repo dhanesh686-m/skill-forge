@@ -10,6 +10,42 @@ async function sha256(txt) {
 
 let state = null;
 let currentUser = null;
+const localMailLog = [];
+
+function getBackendUrl() {
+  const el = document.getElementById("otp-api-url");
+  return (el ? el.value : "http://127.0.0.1:8010").trim().replace(/\/+$/, "");
+}
+
+async function triggerMail(event, recipients, payload = {}) {
+  const recips = [...new Set(recipients.filter(Boolean))];
+  if (!recips.length) return;
+  const entry = {
+    event,
+    to: recips.join(", "),
+    payload,
+    delivery: "pending",
+    ts: new Date().toLocaleTimeString(),
+  };
+  localMailLog.unshift(entry);
+  try {
+    const res = await fetch(`${getBackendUrl()}/api/mail/notify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ event, recipients: recips, payload }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      entry.delivery = data.records?.[0]?.delivery || "sent";
+    } else {
+      entry.delivery = "backend_error";
+    }
+  } catch (_) {
+    entry.delivery = "offline_queued";
+  }
+  const cntEl = document.getElementById("mail-cnt");
+  if (cntEl) cntEl.textContent = String(localMailLog.length);
+}
 
 async function createSeedState() {
   const pw = await sha256("demo1234");
@@ -211,6 +247,8 @@ function renderAll() {
         });
         saveState();
         renderAll();
+        triggerMail("JOB_APPLIED", [u.email], { title: job.title, company: job.company, score: m.score });
+        triggerMail("NEW_APPLICANT", [job.owner], { title: job.title, candidate_name: u.name, candidate_email: u.email, score: m.score });
       } catch (e) { alert(e.message); }
     });
   });
@@ -352,7 +390,11 @@ function renderAll() {
         try {
           requireRole("RECRUITER");
           const app = state.applications.find((x) => x.id === b.dataset.id);
-          if (app) app.status = b.dataset.st;
+          if (app) {
+            app.status = b.dataset.st;
+            const job = state.jobs.find((j) => j.id === app.jobId);
+            triggerMail("APPLICATION_STATUS", [app.candidateEmail], { title: job ? job.title : app.jobId, status: app.status });
+          }
           saveState();
           renderAll();
         } catch (e) { alert(e.message); }
@@ -397,6 +439,7 @@ function renderAll() {
           const target = state.users[b.dataset.email];
           if (target && target.email !== currentUser) {
             target.status = target.status === "blocked" ? "active" : "blocked";
+            triggerMail("ACCOUNT_STATUS", [target.email], { status: target.status.toUpperCase() });
             saveState();
             renderAll();
           }
@@ -441,7 +484,10 @@ function renderAll() {
         try {
           requireRole("ADMIN");
           const iss = state.issues.find((x) => x.id === sel.dataset.id);
-          if (iss) iss.status = sel.value;
+          if (iss) {
+            iss.status = sel.value;
+            triggerMail("ISSUE_UPDATED", [iss.reporter], { issue_id: iss.id, status: iss.status });
+          }
           saveState();
           renderAll();
         } catch (e) { alert(e.message); }
@@ -464,8 +510,10 @@ function renderAll() {
       b.addEventListener("click", () => {
         try {
           requireRole("ADMIN");
+          const removed = state.jobs.find((j) => j.id === b.dataset.id);
           state.jobs = state.jobs.filter((j) => j.id !== b.dataset.id);
           state.applications = state.applications.filter((a) => a.jobId !== b.dataset.id);
+          if (removed) triggerMail("JOB_MODERATED", [removed.owner], { title: removed.title });
           saveState();
           renderAll();
         } catch (e) { alert(e.message); }
@@ -613,6 +661,7 @@ document.getElementById("reg-form").addEventListener("submit", async (e) => {
     };
     saveState();
     enterApp(email);
+    triggerMail("WELCOME", [email], { name, role });
   } catch (err) {
     msg.className = "font-mono text-xs text-red-400 min-h-[1rem] text-center";
     msg.textContent = `OTP Error: ${err.message}`;
@@ -684,6 +733,8 @@ document.getElementById("btn-submit-report").addEventListener("click", () => {
     saveState();
     renderAll();
     msg.textContent = "Report submitted to Admin queue.";
+    const admins = Object.values(state.users).filter((x) => x.role === "ADMIN").map((x) => x.email);
+    triggerMail("ISSUE_REPORTED", admins, { issue_id: `ISS_${state.issueSeq}`, issue_type: type, reporter: u.email, description: desc });
   } catch (e) { msg.textContent = `Error: ${e.message}`; }
 });
 
@@ -722,6 +773,9 @@ document.getElementById("btn-post-job").addEventListener("click", () => {
       state.jobSeq += 1;
       state.jobs.unshift({ id: `JOB_${state.jobSeq}`, owner: u.email, company, title, location, type, status: "OPEN", jd });
       msg.textContent = `Published ${title}!`;
+      const candidates = Object.values(state.users).filter((x) => x.role === "CANDIDATE").map((x) => x.email);
+      triggerMail("JOB_POSTED", [u.email], { title, company });
+      triggerMail("NEW_JOB", candidates, { title, company, location, type });
     }
     resetRecForm();
     saveState();
@@ -783,6 +837,53 @@ document.getElementById("btn-score-answer").addEventListener("click", () => {
   const words = ans.trim().split(/\s+/).filter(Boolean).length;
   document.getElementById("int-feedback").textContent =
     `Answer length: ${words} words • Technical keywords covered (${hit.length}/${jdSkills.length}): ${hit.join(", ") || "add specific stack terms"}`;
+});
+
+document.getElementById("btn-mail-log").addEventListener("click", () => {
+  const list = document.getElementById("mail-outbox-list");
+  list.innerHTML = localMailLog.length
+    ? localMailLog
+        .map((m) => `
+        <div class="p-2.5 rounded-lg bg-black/60 border border-white/10">
+          <div class="flex justify-between">
+            <strong class="text-green-400">${m.event}</strong>
+            <span class="text-[10px] text-cyan-300">${m.delivery} • ${m.ts}</span>
+          </div>
+          <div class="text-gray-300">To: ${m.to}</div>
+          <div class="text-[10px] text-gray-400 truncate">${JSON.stringify(m.payload)}</div>
+        </div>`)
+        .join("")
+    : `<div class="text-gray-500">No mail events triggered yet.</div>`;
+  document.getElementById("mail-modal").classList.remove("hidden");
+});
+
+document.getElementById("btn-close-mail").addEventListener("click", () => {
+  document.getElementById("mail-modal").classList.add("hidden");
+});
+
+document.getElementById("btn-send-digest").addEventListener("click", async () => {
+  const allEmails = Object.keys(state.users);
+  try {
+    await fetch(`${getBackendUrl()}/api/mail/digest`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        recipients: allEmails,
+        open_jobs: state.jobs.filter((j) => j.status === "OPEN").length,
+        pending_apps: state.applications.length,
+        open_issues: state.issues.filter((i) => i.status === "OPEN").length,
+      }),
+    });
+    localMailLog.unshift({
+      event: "REGULAR_DIGEST",
+      to: allEmails.join(", "),
+      payload: { open_jobs: state.jobs.length, apps: state.applications.length },
+      delivery: "digest_sent",
+      ts: new Date().toLocaleTimeString(),
+    });
+    document.getElementById("mail-cnt").textContent = String(localMailLog.length);
+    document.getElementById("btn-mail-log").click();
+  } catch (e) { alert("Start backend/otp_server.py to dispatch digest."); }
 });
 
 initState();

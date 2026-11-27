@@ -92,6 +92,7 @@
 
       <div class="flex items-center gap-2 font-mono text-xs">
         <span id="role-badge" class="text-[10px] px-2.5 py-1 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">CANDIDATE</span>
+        <button id="btn-mail-log" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-cyan-300">MAIL LOG (<span id="mail-cnt">0</span>)</button>
         <button id="btn-logout" class="px-3 py-1.5 rounded-lg border border-red-500/40 text-red-300 hover:bg-red-500/20">SIGN OUT</button>
       </div>
     </header>
@@ -288,6 +289,20 @@
     </section>
   </div>
 
-  <script type="module" src="./app.js?v=2"></script>
+  <!-- MAIL OUTBOX MODAL -->
+  <div id="mail-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass rounded-2xl max-w-2xl w-full p-5 space-y-3 font-mono text-xs">
+      <div class="flex justify-between items-center border-b border-white/10 pb-2">
+        <span class="text-green-400 font-bold">EVENT MAIL SERVER LOG (SMTP + OUTBOX)</span>
+        <div class="flex gap-2">
+          <button id="btn-send-digest" class="px-2.5 py-1 rounded bg-cyan-500 text-black font-bold hover:bg-cyan-400">SEND DIGEST</button>
+          <button id="btn-close-mail" class="px-2.5 py-1 rounded bg-white/10 text-gray-300">CLOSE</button>
+        </div>
+      </div>
+      <div id="mail-outbox-list" class="max-h-96 overflow-y-auto space-y-2"></div>
+    </div>
+  </div>
+
+  <script type="module" src="./app.js?v=3"></script>
 </body>
 </html>

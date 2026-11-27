@@ -1,7 +1,5 @@
 """
-SKILL-FORGE AI — FastAPI OTP Authentication Backend.
-Supports real Gmail/SMTP delivery when SMTP_USER/SMTP_PASS are set,
-plus configurable demo OTP mode for zero-cost testing.
+SKILL-FORGE AI — Unified OTP Auth + Event-Driven Mail Notification Backend.
 """
 from __future__ import annotations
 
@@ -9,21 +7,21 @@ import hashlib
 import hmac
 import os
 import secrets
-import smtplib
 import time
-from email.message import EmailMessage
-from typing import Dict
+from typing import Dict, List, Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+
+from backend.mail_service import MailService
 
 OTP_TTL_SECONDS = 300
 MAX_ATTEMPTS = 5
 OTP_SECRET = os.environ.get("OTP_SECRET", secrets.token_hex(32))
 ALLOW_DEMO_OTP = os.environ.get("ALLOW_DEMO_OTP", "true").lower() == "true"
 
-app = FastAPI(title="SKILL-FORGE OTP Auth Backend", version="1.0.0")
+app = FastAPI(title="SKILL-FORGE Auth & Mail Server", version="2.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -32,7 +30,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# In-memory OTP store: email -> {otp_hash, expires_at, attempts}
+mail_service = MailService()
 otp_store: Dict[str, dict] = {}
 
 
@@ -45,6 +43,19 @@ class OTPVerify(BaseModel):
     otp: str
 
 
+class MailEvent(BaseModel):
+    event: str
+    recipients: List[str]
+    payload: Dict[str, str | int | float] = {}
+
+
+class DigestRequest(BaseModel):
+    recipients: List[str]
+    open_jobs: int = 0
+    pending_apps: int = 0
+    open_issues: int = 0
+
+
 def _hash_otp(email: str, otp: str) -> str:
     return hmac.new(
         OTP_SECRET.encode("utf-8"),
@@ -53,30 +64,55 @@ def _hash_otp(email: str, otp: str) -> str:
     ).hexdigest()
 
 
-def _send_smtp_email(to_email: str, otp: str) -> bool:
-    smtp_user = os.environ.get("SMTP_USER", "").strip()
-    smtp_pass = os.environ.get("SMTP_PASS", "").strip()
-    smtp_host = os.environ.get("SMTP_HOST", "smtp.gmail.com")
-    smtp_port = int(os.environ.get("SMTP_PORT", "587"))
-    if not smtp_user or not smtp_pass:
-        return False
-
-    msg = EmailMessage()
-    msg["Subject"] = "SKILL-FORGE AI — Your Verification OTP"
-    msg["From"] = smtp_user
-    msg["To"] = to_email
-    msg.set_content(f"Your SKILL-FORGE AI verification code is: {otp}\nValid for 5 minutes.")
-
-    with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
-        server.starttls()
-        server.login(smtp_user, smtp_pass)
-        server.send_message(msg)
-    return True
+def _format_event_email(event: str, p: Dict) -> tuple[str, str]:
+    templates = {
+        "WELCOME": (
+            "Welcome to SKILL-FORGE AI",
+            f"Hi {p.get('name', 'there')},\nYour {p.get('role', 'CANDIDATE')} account is verified and active.",
+        ),
+        "NEW_JOB": (
+            f"New Role Posted: {p.get('title', 'Job Opening')} at {p.get('company', '')}",
+            f"A new {p.get('type', '')} role '{p.get('title', '')}' at {p.get('company', '')} ({p.get('location', 'Remote')}) is now live on SKILL-FORGE AI.",
+        ),
+        "JOB_POSTED": (
+            f"Job Published: {p.get('title', '')}",
+            f"Your listing '{p.get('title', '')}' at {p.get('company', '')} is now live for candidates.",
+        ),
+        "JOB_APPLIED": (
+            f"Application Confirmed: {p.get('title', '')}",
+            f"You applied to '{p.get('title', '')}' at {p.get('company', '')}.\nYour semantic ATS Match Score: {p.get('score', '--')}%.",
+        ),
+        "NEW_APPLICANT": (
+            f"New Applicant ({p.get('score', '--')}% ATS): {p.get('title', '')}",
+            f"{p.get('candidate_name', 'A candidate')} ({p.get('candidate_email', '')}) applied to '{p.get('title', '')}' with {p.get('score', '--')}% ATS match.",
+        ),
+        "APPLICATION_STATUS": (
+            f"Application Update: {p.get('status', '')} — {p.get('title', '')}",
+            f"Your application for '{p.get('title', '')}' has been updated to: {p.get('status', '')}.",
+        ),
+        "ISSUE_REPORTED": (
+            f"[Admin Alert] New {p.get('issue_type', 'ISSUE')} Report ({p.get('issue_id', '')})",
+            f"Reported by: {p.get('reporter', '')}\nDetails: {p.get('description', '')}",
+        ),
+        "ISSUE_UPDATED": (
+            f"Report {p.get('issue_id', '')} Updated: {p.get('status', '')}",
+            f"Your reported issue ({p.get('issue_id', '')}) status is now: {p.get('status', '')}.",
+        ),
+        "ACCOUNT_STATUS": (
+            f"Account Status Changed: {p.get('status', '')}",
+            f"Your SKILL-FORGE AI account status has been updated to {p.get('status', '')} by Platform Admin.",
+        ),
+        "JOB_MODERATED": (
+            f"Listing Removed by Admin: {p.get('title', '')}",
+            f"Your job listing '{p.get('title', '')}' was removed during platform moderation.",
+        ),
+    }
+    return templates.get(event, (f"SKILL-FORGE Update: {event}", str(p)))
 
 
 @app.get("/health")
 async def health() -> dict:
-    return {"status": "ok", "service": "skill-forge-otp"}
+    return {"status": "ok", "service": "skill-forge-auth-mail", "outbox_count": len(mail_service.outbox)}
 
 
 @app.post("/api/otp/request")
@@ -92,20 +128,20 @@ async def request_otp(req: OTPRequest) -> dict:
         "attempts": 0,
     }
 
-    sent_email = False
-    try:
-        sent_email = _send_smtp_email(email, otp)
-    except Exception as exc:
-        if not ALLOW_DEMO_OTP:
-            raise HTTPException(status_code=500, detail=f"SMTP send failed: {exc}") from exc
+    rec = mail_service.send_mail(
+        email,
+        "SKILL-FORGE AI — Your Verification OTP",
+        f"Your SKILL-FORGE AI verification code is: {otp}\nValid for 5 minutes.",
+        event="OTP_VERIFICATION",
+    )
 
     resp = {
         "status": "sent",
         "email": email,
         "expires_in": OTP_TTL_SECONDS,
-        "delivery": "smtp" if sent_email else "demo_response",
+        "delivery": rec["delivery"],
     }
-    if not sent_email and ALLOW_DEMO_OTP:
+    if rec["delivery"] != "smtp_sent" and ALLOW_DEMO_OTP:
         resp["demo_otp"] = otp
     return resp
 
@@ -137,3 +173,33 @@ async def verify_otp(req: OTPVerify) -> dict:
         hashlib.sha256,
     ).hexdigest()
     return {"verified": True, "email": email, "session_token": session_token}
+
+
+@app.post("/api/mail/notify")
+async def notify_event(req: MailEvent, background_tasks: BackgroundTasks) -> dict:
+    subject, body = _format_event_email(req.event, req.payload)
+    dispatched = []
+    for r in req.recipients:
+        email = r.strip().lower()
+        if "@" in email:
+            rec = mail_service.send_mail(email, subject, body, event=req.event)
+            dispatched.append(rec)
+    return {"queued": len(dispatched), "event": req.event, "records": dispatched}
+
+
+@app.post("/api/mail/digest")
+async def send_digest(req: DigestRequest) -> dict:
+    subject = "SKILL-FORGE AI — Regular Platform Digest"
+    body = (
+        f"Regular Update Summary:\n"
+        f"- Open Jobs: {req.open_jobs}\n"
+        f"- Active Applications: {req.pending_apps}\n"
+        f"- Open Reported Issues: {req.open_issues}\n"
+    )
+    sent = [mail_service.send_mail(r.strip().lower(), subject, body, event="REGULAR_DIGEST") for r in req.recipients if "@" in r]
+    return {"sent": len(sent), "records": sent}
+
+
+@app.get("/api/mail/outbox")
+async def get_outbox(limit: int = 30) -> dict:
+    return {"count": len(mail_service.outbox), "messages": mail_service.outbox[:limit]}
