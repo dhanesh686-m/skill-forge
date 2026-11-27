@@ -553,25 +553,70 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
   enterApp(email);
 });
 
+document.getElementById("btn-send-otp").addEventListener("click", async () => {
+  const msg = document.getElementById("auth-msg");
+  const email = document.getElementById("reg-email").value.trim().toLowerCase();
+  const baseUrl = document.getElementById("otp-api-url").value.trim().replace(/\/+$/, "");
+  try {
+    if (!email || !email.includes("@")) throw new Error("Enter a valid email first.");
+    msg.className = "font-mono text-xs text-cyan-300 min-h-[1rem] text-center";
+    msg.textContent = "Requesting OTP from backend...";
+    const res = await fetch(`${baseUrl}/api/otp/request`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "OTP request failed");
+    msg.className = "font-mono text-xs text-green-400 min-h-[1rem] text-center";
+    msg.textContent = data.demo_otp
+      ? `OTP sent (Demo mode): ${data.demo_otp}`
+      : `OTP sent via email to ${email} (valid 5 min).`;
+  } catch (err) {
+    msg.className = "font-mono text-xs text-red-400 min-h-[1rem] text-center";
+    msg.textContent = `Backend OTP error: ${err.message} (Run backend/otp_server.py or set Render URL)`;
+  }
+});
+
 document.getElementById("reg-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const msg = document.getElementById("auth-msg");
   const name = document.getElementById("reg-name").value.trim();
   const email = document.getElementById("reg-email").value.trim().toLowerCase();
   const role = document.getElementById("reg-role").value;
+  const otp = document.getElementById("reg-otp").value.trim();
+  const baseUrl = document.getElementById("otp-api-url").value.trim().replace(/\/+$/, "");
+
   if (state.users[email]) {
-    document.getElementById("auth-msg").textContent = "Email already registered.";
+    msg.className = "font-mono text-xs text-red-400 min-h-[1rem] text-center";
+    msg.textContent = "Email already registered.";
     return;
   }
-  state.users[email] = {
-    name,
-    email,
-    passHash: await sha256(document.getElementById("reg-pass").value),
-    role,
-    status: "active",
-    cv: "",
-  };
-  saveState();
-  enterApp(email);
+  try {
+    if (!otp) throw new Error("Click SEND OTP and enter the 6-digit code.");
+    const res = await fetch(`${baseUrl}/api/otp/verify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, otp }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.verified) throw new Error(data.detail || "OTP verification failed");
+
+    state.users[email] = {
+      name,
+      email,
+      passHash: await sha256(document.getElementById("reg-pass").value),
+      role,
+      status: "active",
+      verifiedToken: data.session_token,
+      cv: "",
+    };
+    saveState();
+    enterApp(email);
+  } catch (err) {
+    msg.className = "font-mono text-xs text-red-400 min-h-[1rem] text-center";
+    msg.textContent = `OTP Error: ${err.message}`;
+  }
 });
 
 document.querySelectorAll(".demo-login").forEach((b) => {
