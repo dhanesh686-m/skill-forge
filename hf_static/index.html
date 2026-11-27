@@ -42,7 +42,7 @@
       <input id="reg-pass" type="password" required minlength="4" placeholder="Password" class="w-full bg-black/75 border border-white/15 rounded-lg px-3 py-2.5 text-white">
       <select id="reg-role" class="w-full bg-black/75 border border-white/15 rounded-lg px-3 py-2.5 text-white">
         <option value="CANDIDATE">Candidate (Apply + Tailor CV + Mock Interview)</option>
-        <option value="RECRUITER">Recruiter (Post Jobs + Rank Applicants)</option>
+        <option value="RECRUITER">Recruiter (Post Jobs + Manage Listings + Rank Applicants)</option>
       </select>
       <button type="submit" class="w-full py-2.5 rounded-lg bg-cyan-500 text-black font-bold hover:bg-cyan-400">CREATE ACCOUNT</button>
     </form>
@@ -74,7 +74,9 @@
         <button class="nav-tab active px-3 py-1.5 rounded-lg" data-view="jobs">JOB BOARD</button>
         <button id="nav-tab-ats" class="nav-tab px-3 py-1.5 rounded-lg text-gray-300 hover:text-white" data-view="ats">CV TAILORING &amp; ATS</button>
         <button id="nav-tab-interview" class="nav-tab px-3 py-1.5 rounded-lg text-gray-300 hover:text-white" data-view="interview">MOCK INTERVIEW</button>
-        <button id="nav-tab-manage" class="nav-tab hidden px-3 py-1.5 rounded-lg text-gray-300 hover:text-white" data-view="manage">RECRUITER / ADMIN</button>
+        <button id="nav-tab-report" class="nav-tab px-3 py-1.5 rounded-lg text-gray-300 hover:text-white" data-view="report">REPORT ISSUE</button>
+        <button id="nav-tab-recruiter" class="nav-tab hidden px-3 py-1.5 rounded-lg text-gray-300 hover:text-white" data-view="recruiter">RECRUITER CONSOLE</button>
+        <button id="nav-tab-admin" class="nav-tab hidden px-3 py-1.5 rounded-lg text-gray-300 hover:text-white" data-view="admin">ADMIN DASHBOARD</button>
       </nav>
 
       <div class="flex items-center gap-2 font-mono text-xs">
@@ -168,32 +170,113 @@
       </div>
     </section>
 
-    <!-- VIEW 4: RECRUITER / ADMIN CONSOLE -->
-    <section id="view-manage" class="view-panel hidden grid lg:grid-cols-12 gap-5 font-mono text-xs">
+    <!-- VIEW 4: REPORT ISSUE / GRIEVANCES -->
+    <section id="view-report" class="view-panel hidden grid lg:grid-cols-12 gap-5 font-mono text-xs">
       <div class="lg:col-span-5 glass rounded-2xl p-5 space-y-3">
-        <h2 class="text-green-400 font-bold">POST NEW JOB (RECRUITER / ADMIN)</h2>
-        <input id="post-title" type="text" placeholder="Job Title (e.g. Embedded Yocto Engineer)" class="w-full bg-black/75 border border-white/15 rounded-lg px-3 py-2 text-white">
-        <input id="post-company" type="text" placeholder="Company" class="w-full bg-black/75 border border-white/15 rounded-lg px-3 py-2 text-white">
-        <div class="grid grid-cols-2 gap-2">
-          <input id="post-loc" type="text" placeholder="Location (e.g. Remote)" class="bg-black/75 border border-white/15 rounded-lg px-3 py-2 text-white">
-          <select id="post-type" class="bg-black/75 border border-white/15 rounded-lg px-3 py-2 text-white">
-            <option value="FULL-TIME">FULL-TIME</option>
-            <option value="INTERNSHIP">INTERNSHIP</option>
-            <option value="REMOTE">REMOTE</option>
-          </select>
-        </div>
-        <textarea id="post-jd" rows="5" placeholder="Job Description & required skills..." class="w-full bg-black/75 border border-white/15 rounded-lg px-3 py-2 text-white"></textarea>
-        <button id="btn-post-job" class="w-full py-2.5 rounded-lg bg-green-500 text-black font-bold hover:bg-green-400">PUBLISH JOB</button>
-        <div id="post-msg" class="text-[11px] text-green-400"></div>
+        <h2 class="text-amber-400 font-bold">REPORT ISSUE / FRAUD ALERT / GRIEVANCE</h2>
+        <select id="rep-type" class="w-full bg-black/75 border border-white/15 rounded-lg px-3 py-2 text-white">
+          <option value="FAKE_JOB">Suspicious / Fraudulent Job Listing</option>
+          <option value="BUG">Technical Bug / UI Issue</option>
+          <option value="GRIEVANCE">Account / Application Grievance</option>
+        </select>
+        <textarea id="rep-desc" rows="5" placeholder="Describe the issue in detail..." class="w-full bg-black/75 border border-white/15 rounded-lg px-3 py-2 text-white"></textarea>
+        <button id="btn-submit-report" class="w-full py-2.5 rounded-lg bg-amber-400 text-black font-bold hover:bg-amber-300">SUBMIT TO ADMIN QUEUE</button>
+        <div id="rep-msg" class="text-[11px] text-green-400"></div>
       </div>
 
       <div class="lg:col-span-7 glass rounded-2xl p-5 space-y-3">
-        <h2 class="text-cyan-400 font-bold">APPLICANT PIPELINE (RANKED BY ATS SCORE)</h2>
-        <div id="pipeline-list" class="space-y-2 max-h-96 overflow-y-auto"></div>
+        <h2 class="text-cyan-400 font-bold">MY SUBMITTED REPORTS</h2>
+        <div id="my-reports-list" class="space-y-2 max-h-80 overflow-y-auto"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 5: RECRUITER CONSOLE (RECRUITER ONLY) -->
+    <section id="view-recruiter" class="view-panel hidden space-y-5 font-mono text-xs">
+      <div class="grid lg:grid-cols-12 gap-5">
+        <div class="lg:col-span-5 glass rounded-2xl p-5 space-y-3">
+          <div class="flex justify-between items-center">
+            <h2 id="rec-form-title" class="text-green-400 font-bold">POST NEW JOB</h2>
+            <button id="btn-cancel-edit" class="hidden text-[10px] text-gray-400 hover:text-white">CANCEL EDIT</button>
+          </div>
+          <input id="post-edit-id" type="hidden">
+          <input id="post-title" type="text" placeholder="Job Title (e.g. Embedded Yocto Engineer)" class="w-full bg-black/75 border border-white/15 rounded-lg px-3 py-2 text-white">
+          <input id="post-company" type="text" placeholder="Company" class="w-full bg-black/75 border border-white/15 rounded-lg px-3 py-2 text-white">
+          <div class="grid grid-cols-2 gap-2">
+            <input id="post-loc" type="text" placeholder="Location (e.g. Remote)" class="bg-black/75 border border-white/15 rounded-lg px-3 py-2 text-white">
+            <select id="post-type" class="bg-black/75 border border-white/15 rounded-lg px-3 py-2 text-white">
+              <option value="FULL-TIME">FULL-TIME</option>
+              <option value="INTERNSHIP">INTERNSHIP</option>
+              <option value="REMOTE">REMOTE</option>
+            </select>
+          </div>
+          <textarea id="post-jd" rows="4" placeholder="Job Description &amp; required skills..." class="w-full bg-black/75 border border-white/15 rounded-lg px-3 py-2 text-white"></textarea>
+          <button id="btn-post-job" class="w-full py-2.5 rounded-lg bg-green-500 text-black font-bold hover:bg-green-400">PUBLISH JOB</button>
+          <div id="post-msg" class="text-[11px] text-green-400"></div>
+        </div>
+
+        <div class="lg:col-span-7 glass rounded-2xl p-5 space-y-3">
+          <h2 class="text-cyan-400 font-bold">MY LISTINGS (EDIT / OPEN-CLOSE / DELETE)</h2>
+          <div id="recruiter-jobs-list" class="space-y-2 max-h-80 overflow-y-auto"></div>
+        </div>
+      </div>
+
+      <div class="glass rounded-2xl p-5 space-y-3">
+        <h2 class="text-green-400 font-bold">MY APPLICANT PIPELINE (RANKED BY ATS SCORE)</h2>
+        <div id="recruiter-pipeline-list" class="space-y-2 max-h-80 overflow-y-auto"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 6: ADMIN DASHBOARD (ADMIN ONLY) -->
+    <section id="view-admin" class="view-panel hidden space-y-5 font-mono text-xs">
+      <!-- System Overview Stats -->
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div class="glass rounded-xl p-4">
+          <div class="text-[10px] text-gray-400">TOTAL USERS</div>
+          <div id="adm-users-cnt" class="text-2xl font-bold text-green-400 mt-1">0</div>
+          <div id="adm-users-sub" class="text-[10px] text-gray-400 mt-0.5"></div>
+        </div>
+        <div class="glass rounded-xl p-4">
+          <div class="text-[10px] text-gray-400">TOTAL JOBS</div>
+          <div id="adm-jobs-cnt" class="text-2xl font-bold text-cyan-400 mt-1">0</div>
+        </div>
+        <div class="glass rounded-xl p-4">
+          <div class="text-[10px] text-gray-400">TOTAL APPLICATIONS</div>
+          <div id="adm-apps-cnt" class="text-2xl font-bold text-white mt-1">0</div>
+        </div>
+        <div class="glass rounded-xl p-4">
+          <div class="text-[10px] text-gray-400">REPORTED ISSUES</div>
+          <div id="adm-issues-cnt" class="text-2xl font-bold text-amber-400 mt-1">0</div>
+        </div>
+      </div>
+
+      <div class="grid lg:grid-cols-12 gap-5">
+        <!-- User Management -->
+        <div class="lg:col-span-6 glass rounded-2xl p-5 space-y-3">
+          <h2 class="text-green-400 font-bold">USER MANAGEMENT (BLOCK / UNBLOCK / REMOVE)</h2>
+          <div id="adm-users-list" class="space-y-2 max-h-80 overflow-y-auto"></div>
+        </div>
+
+        <!-- Reported Issues & Grievances -->
+        <div class="lg:col-span-6 glass rounded-2xl p-5 space-y-3">
+          <h2 class="text-amber-400 font-bold">REPORTED ISSUES &amp; GRIEVANCES QUEUE</h2>
+          <div id="adm-issues-list" class="space-y-2 max-h-80 overflow-y-auto"></div>
+        </div>
+      </div>
+
+      <!-- Platform Job & Application Moderation -->
+      <div class="grid lg:grid-cols-12 gap-5">
+        <div class="lg:col-span-6 glass rounded-2xl p-5 space-y-3">
+          <h2 class="text-cyan-400 font-bold">ALL PLATFORM JOBS (MODERATION)</h2>
+          <div id="adm-jobs-list" class="space-y-2 max-h-72 overflow-y-auto"></div>
+        </div>
+        <div class="lg:col-span-6 glass rounded-2xl p-5 space-y-3">
+          <h2 class="text-red-400 font-bold">ALL APPLICATIONS (MODERATION)</h2>
+          <div id="adm-apps-list" class="space-y-2 max-h-72 overflow-y-auto"></div>
+        </div>
       </div>
     </section>
   </div>
 
-  <script type="module" src="./app.js"></script>
+  <script type="module" src="./app.js?v=2"></script>
 </body>
 </html>

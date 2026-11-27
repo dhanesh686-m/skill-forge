@@ -1,7 +1,7 @@
-/* Main RBAC Controller for SKILL-FORGE AI */
+/* Main RBAC Controller for SKILL-FORGE AI (Separate Candidate, Recruiter & Admin Consoles) */
 import { analyzeMatch, generateInterviewQuestions, extractSkills } from "./ats_engine.js";
 
-const STORAGE_KEY = "skill_forge_ai_v1";
+const STORAGE_KEY = "skill_forge_ai_v2";
 
 async function sha256(txt) {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(txt));
@@ -16,12 +16,14 @@ async function createSeedState() {
   return {
     jobSeq: 3,
     appSeq: 1,
+    issueSeq: 1,
     users: {
       "dhanesh@dev.io": {
         name: "Dhanesh Maheshwari",
         email: "dhanesh@dev.io",
         passHash: pw,
         role: "CANDIDATE",
+        status: "active",
         cv: "Junior Engineer at Allied Medical Limited. Skilled in C, C++20, Qt 6, QML, Yocto Linux, Firefly ROC-RK3568-PC (Rockchip RK3568), Raspberry Pi 4, CAN-FD, Python, Penetration Testing, Nmap, Burp Suite, Scapy, Docker, YOLOv8, MediaPipe.",
       },
       "hr@techcorp.io": {
@@ -29,6 +31,7 @@ async function createSeedState() {
         email: "hr@techcorp.io",
         passHash: pw,
         role: "RECRUITER",
+        status: "active",
         cv: "",
       },
       "admin@skillforge.io": {
@@ -36,6 +39,7 @@ async function createSeedState() {
         email: "admin@skillforge.io",
         passHash: pw,
         role: "ADMIN",
+        status: "active",
         cv: "",
       },
     },
@@ -47,6 +51,7 @@ async function createSeedState() {
         title: "Embedded Linux & Qt/QML Engineer",
         location: "Bengaluru / Hybrid",
         type: "FULL-TIME",
+        status: "OPEN",
         jd: "Looking for C++20, Qt 6, QML, Yocto Linux, Rockchip RK3568, Raspberry Pi, CAN-FD, Docker, and Git experience to build medical workstation interfaces.",
       },
       {
@@ -56,6 +61,7 @@ async function createSeedState() {
         title: "Penetration Tester & Red Team Analyst",
         location: "Remote",
         type: "REMOTE",
+        status: "OPEN",
         jd: "Hands-on Penetration Testing, Nmap, Burp Suite, Metasploit, Scapy, Kali Linux, OWASP, Python, and Active Directory security assessments.",
       },
       {
@@ -65,6 +71,7 @@ async function createSeedState() {
         title: "Edge AI & Computer Vision Intern",
         location: "Pune",
         type: "INTERNSHIP",
+        status: "OPEN",
         jd: "Build real-time pipelines with Python, PyTorch, ONNX, YOLOv8, OpenCV, MediaPipe, and FastAPI.",
       },
     ],
@@ -76,6 +83,16 @@ async function createSeedState() {
         candidateName: "Dhanesh Maheshwari",
         score: 92,
         status: "SHORTLISTED",
+      },
+    ],
+    issues: [
+      {
+        id: "ISS_1",
+        type: "FAKE_JOB",
+        reporter: "dhanesh@dev.io",
+        description: "Sample report: verify recruiter domain before publishing remote crypto roles.",
+        date: new Date().toLocaleDateString(),
+        status: "OPEN",
       },
     ],
   };
@@ -102,33 +119,43 @@ function requireRole(...roles) {
   if (!u || !roles.includes(u.role)) {
     throw new Error(`Access Denied: requires ${roles.join(" or ")}`);
   }
+  if (u.status === "blocked") {
+    throw new Error("Account is blocked by Admin.");
+  }
   return u;
 }
 
 function renderAll() {
   const user = state.users[currentUser];
   const isCandidate = user.role === "CANDIDATE";
-  const isManager = user.role === "RECRUITER" || user.role === "ADMIN";
+  const isRecruiter = user.role === "RECRUITER";
+  const isAdmin = user.role === "ADMIN";
 
   document.getElementById("user-greeting").textContent = `${user.name} (${user.email})`;
   const rBadge = document.getElementById("role-badge");
   rBadge.textContent = `ROLE: ${user.role}`;
-  rBadge.className = isManager
-    ? "text-[10px] px-2.5 py-1 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40"
-    : "text-[10px] px-2.5 py-1 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40";
+  rBadge.className = isAdmin
+    ? "text-[10px] px-2.5 py-1 rounded bg-red-500/20 text-red-300 border border-red-500/40"
+    : isRecruiter
+      ? "text-[10px] px-2.5 py-1 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40"
+      : "text-[10px] px-2.5 py-1 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40";
 
-  document.getElementById("nav-tab-manage").classList.toggle("hidden", !isManager);
+  // Strict RBAC tab visibility
   document.getElementById("nav-tab-ats").classList.toggle("hidden", !isCandidate);
   document.getElementById("nav-tab-interview").classList.toggle("hidden", !isCandidate);
+  document.getElementById("nav-tab-report").classList.toggle("hidden", isAdmin);
+  document.getElementById("nav-tab-recruiter").classList.toggle("hidden", !isRecruiter);
+  document.getElementById("nav-tab-admin").classList.toggle("hidden", !isAdmin);
 
   if (isCandidate) {
     document.getElementById("ats-cv").value = user.cv || "";
   }
 
-  // Render Jobs
+  // --- JOB BOARD (Open jobs only for Candidates; all visible for browse) ---
   const query = document.getElementById("job-search").value.trim().toLowerCase();
   const typeF = document.getElementById("job-filter-type").value;
   const filteredJobs = state.jobs.filter((j) => {
+    if (isCandidate && j.status !== "OPEN") return false;
     const textMatch = !query || `${j.title} ${j.company} ${j.jd}`.toLowerCase().includes(query);
     const typeMatch = typeF === "ALL" || j.type === typeF;
     return textMatch && typeMatch;
@@ -143,26 +170,24 @@ function renderAll() {
         .map((j) => {
           const match = isCandidate ? analyzeMatch(user.cv || "", j.jd) : null;
           const already = appliedSet.has(j.id);
-          const canDelete = user.role === "ADMIN" || j.owner === currentUser;
           return `
           <div class="glass rounded-2xl p-4 space-y-2.5">
             <div class="flex flex-wrap justify-between items-start gap-2">
               <div>
                 <h3 class="text-base font-bold text-white">${j.title}</h3>
-                <div class="text-[11px] text-gray-400">${j.company} • ${j.location} • <span class="text-cyan-300">${j.type}</span></div>
+                <div class="text-[11px] text-gray-400">${j.company} • ${j.location} • <span class="text-cyan-300">${j.type}</span> • <span class="${j.status === "OPEN" ? "text-green-400" : "text-red-400"}">${j.status}</span></div>
               </div>
               ${match ? `<span class="px-2.5 py-1 rounded-full bg-green-500/20 border border-green-500/40 text-green-300 font-bold">ATS ${match.score}%</span>` : ""}
             </div>
             <p class="text-gray-300 leading-relaxed">${j.jd}</p>
-            <div class="flex flex-wrap gap-2 pt-1">
-              ${
-                isCandidate
-                  ? `<button class="apply-btn px-3 py-1.5 rounded-lg ${already ? "bg-green-500/15 text-green-400 border border-green-500/30 cursor-not-allowed" : "bg-green-500 text-black font-bold hover:bg-green-400"}" data-id="${j.id}" ${already ? "disabled" : ""}>${already ? "✓ APPLIED" : "1-CLICK APPLY"}</button>
-                     <button class="tailor-btn px-3 py-1.5 rounded-lg bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-500 hover:text-black" data-id="${j.id}">TAILOR CV</button>`
-                  : ""
-              }
-              ${canDelete ? `<button class="del-job-btn px-3 py-1.5 rounded-lg bg-red-500/20 border border-red-500/40 text-red-300 hover:bg-red-500 hover:text-white" data-id="${j.id}">DELETE</button>` : ""}
-            </div>
+            ${
+              isCandidate
+                ? `<div class="flex flex-wrap gap-2 pt-1">
+                    <button class="apply-btn px-3 py-1.5 rounded-lg ${already ? "bg-green-500/15 text-green-400 border border-green-500/30 cursor-not-allowed" : "bg-green-500 text-black font-bold hover:bg-green-400"}" data-id="${j.id}" ${already ? "disabled" : ""}>${already ? "✓ APPLIED" : "1-CLICK APPLY"}</button>
+                    <button class="tailor-btn px-3 py-1.5 rounded-lg bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-500 hover:text-black" data-id="${j.id}">TAILOR CV</button>
+                  </div>`
+                : ""
+            }
           </div>`;
         })
         .join("")
@@ -173,7 +198,7 @@ function renderAll() {
       try {
         const u = requireRole("CANDIDATE");
         const job = state.jobs.find((j) => j.id === b.dataset.id);
-        if (!job) return;
+        if (!job || job.status !== "OPEN") return;
         const m = analyzeMatch(u.cv || "", job.jd);
         state.appSeq += 1;
         state.applications.push({
@@ -200,22 +225,6 @@ function renderAll() {
     });
   });
 
-  document.querySelectorAll(".del-job-btn").forEach((b) => {
-    b.addEventListener("click", () => {
-      try {
-        const u = requireRole("RECRUITER", "ADMIN");
-        const job = state.jobs.find((j) => j.id === b.dataset.id);
-        if (!job || (u.role !== "ADMIN" && job.owner !== u.email)) {
-          throw new Error("Access Denied: cannot delete another recruiter's job.");
-        }
-        state.jobs = state.jobs.filter((j) => j.id !== b.dataset.id);
-        state.applications = state.applications.filter((a) => a.jobId !== b.dataset.id);
-        saveState();
-        renderAll();
-      } catch (e) { alert(e.message); }
-    });
-  });
-
   // My Applications
   const myApps = state.applications.filter((a) => a.candidateEmail === currentUser);
   document.getElementById("my-apps-list").innerHTML = myApps.length
@@ -234,18 +243,91 @@ function renderAll() {
         .join("")
     : `<div class="text-gray-500">No applications yet.</div>`;
 
-  // Recruiter / Admin Pipeline
-  if (isManager) {
-    const visibleApps = state.applications
-      .filter((a) => {
-        if (user.role === "ADMIN") return true;
-        const job = state.jobs.find((j) => j.id === a.jobId);
-        return job && job.owner === currentUser;
-      })
+  // My Submitted Reports
+  const myReps = state.issues.filter((i) => i.reporter === currentUser);
+  document.getElementById("my-reports-list").innerHTML = myReps.length
+    ? myReps
+        .map((r) => `
+          <div class="p-3 rounded-lg bg-black/50 border border-white/10">
+            <div class="flex justify-between">
+              <strong class="text-white">${r.id} • ${r.type}</strong>
+              <span class="text-amber-300">${r.status}</span>
+            </div>
+            <p class="text-gray-300 mt-1">${r.description}</p>
+          </div>`)
+        .join("")
+    : `<div class="text-gray-500">No issues reported.</div>`;
+
+  // --- RECRUITER CONSOLE (RECRUITER ONLY) ---
+  if (isRecruiter) {
+    const myJobs = state.jobs.filter((j) => j.owner === currentUser);
+    document.getElementById("recruiter-jobs-list").innerHTML = myJobs.length
+      ? myJobs
+          .map((j) => {
+            const cnt = state.applications.filter((a) => a.jobId === j.id).length;
+            return `
+            <div class="p-3 rounded-xl bg-black/50 border border-white/10 flex flex-wrap justify-between items-center gap-2">
+              <div>
+                <div class="text-white font-bold">${j.title} <span class="text-[10px] ${j.status === "OPEN" ? "text-green-400" : "text-red-400"}">[${j.status}]</span></div>
+                <div class="text-[10px] text-gray-400">${j.company} • ${cnt} Applicants</div>
+              </div>
+              <div class="flex gap-1.5 text-[10px]">
+                <button class="rec-edit-btn px-2 py-1 rounded bg-cyan-500/20 text-cyan-300" data-id="${j.id}">EDIT</button>
+                <button class="rec-toggle-btn px-2 py-1 rounded bg-amber-500/20 text-amber-300" data-id="${j.id}">${j.status === "OPEN" ? "CLOSE" : "REOPEN"}</button>
+                <button class="rec-del-btn px-2 py-1 rounded bg-red-500/20 text-red-300" data-id="${j.id}">DELETE</button>
+              </div>
+            </div>`;
+          })
+          .join("")
+      : `<div class="text-gray-500">You have not posted any jobs yet.</div>`;
+
+    document.querySelectorAll(".rec-edit-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        const j = state.jobs.find((x) => x.id === b.dataset.id);
+        if (!j) return;
+        document.getElementById("post-edit-id").value = j.id;
+        document.getElementById("post-title").value = j.title;
+        document.getElementById("post-company").value = j.company;
+        document.getElementById("post-loc").value = j.location;
+        document.getElementById("post-type").value = j.type;
+        document.getElementById("post-jd").value = j.jd;
+        document.getElementById("rec-form-title").textContent = `EDIT JOB (${j.id})`;
+        document.getElementById("btn-post-job").textContent = "SAVE CHANGES";
+        document.getElementById("btn-cancel-edit").classList.remove("hidden");
+      });
+    });
+
+    document.querySelectorAll(".rec-toggle-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        try {
+          requireRole("RECRUITER");
+          const j = state.jobs.find((x) => x.id === b.dataset.id && x.owner === currentUser);
+          if (j) j.status = j.status === "OPEN" ? "CLOSED" : "OPEN";
+          saveState();
+          renderAll();
+        } catch (e) { alert(e.message); }
+      });
+    });
+
+    document.querySelectorAll(".rec-del-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        try {
+          requireRole("RECRUITER");
+          state.jobs = state.jobs.filter((x) => !(x.id === b.dataset.id && x.owner === currentUser));
+          state.applications = state.applications.filter((a) => a.jobId !== b.dataset.id);
+          saveState();
+          renderAll();
+        } catch (e) { alert(e.message); }
+      });
+    });
+
+    const myJobIds = new Set(myJobs.map((j) => j.id));
+    const myPipeline = state.applications
+      .filter((a) => myJobIds.has(a.jobId))
       .sort((a, b) => b.score - a.score);
 
-    document.getElementById("pipeline-list").innerHTML = visibleApps.length
-      ? visibleApps
+    document.getElementById("recruiter-pipeline-list").innerHTML = myPipeline.length
+      ? myPipeline
           .map((a) => {
             const j = state.jobs.find((x) => x.id === a.jobId);
             return `
@@ -257,6 +339,7 @@ function renderAll() {
               <div class="flex gap-1.5 text-[10px]">
                 <button class="app-status-btn px-2 py-1 rounded bg-green-500/20 text-green-300" data-id="${a.id}" data-st="SHORTLISTED">SHORTLIST</button>
                 <button class="app-status-btn px-2 py-1 rounded bg-cyan-500/20 text-cyan-300" data-id="${a.id}" data-st="INTERVIEW">INTERVIEW</button>
+                <button class="app-status-btn px-2 py-1 rounded bg-emerald-500/30 text-emerald-200" data-id="${a.id}" data-st="HIRED">HIRE</button>
                 <button class="app-status-btn px-2 py-1 rounded bg-red-500/20 text-red-300" data-id="${a.id}" data-st="REJECTED">REJECT</button>
               </div>
             </div>`;
@@ -267,9 +350,145 @@ function renderAll() {
     document.querySelectorAll(".app-status-btn").forEach((b) => {
       b.addEventListener("click", () => {
         try {
-          requireRole("RECRUITER", "ADMIN");
+          requireRole("RECRUITER");
           const app = state.applications.find((x) => x.id === b.dataset.id);
           if (app) app.status = b.dataset.st;
+          saveState();
+          renderAll();
+        } catch (e) { alert(e.message); }
+      });
+    });
+  }
+
+  // --- ADMIN DASHBOARD (ADMIN ONLY) ---
+  if (isAdmin) {
+    const allUsers = Object.values(state.users);
+    const counts = { CANDIDATE: 0, RECRUITER: 0, ADMIN: 0 };
+    allUsers.forEach((u) => { counts[u.role] = (counts[u.role] || 0) + 1; });
+
+    document.getElementById("adm-users-cnt").textContent = String(allUsers.length);
+    document.getElementById("adm-users-sub").textContent = `C:${counts.CANDIDATE} • R:${counts.RECRUITER} • A:${counts.ADMIN}`;
+    document.getElementById("adm-jobs-cnt").textContent = String(state.jobs.length);
+    document.getElementById("adm-apps-cnt").textContent = String(state.applications.length);
+    document.getElementById("adm-issues-cnt").textContent = String(state.issues.length);
+
+    document.getElementById("adm-users-list").innerHTML = allUsers
+      .map((u) => {
+        const isSelf = u.email === currentUser;
+        const blocked = u.status === "blocked";
+        return `
+        <div class="p-2.5 rounded-lg bg-black/50 border border-white/10 flex flex-wrap justify-between items-center gap-2">
+          <div>
+            <div class="text-white font-bold">${u.email} <span class="text-cyan-300">[${u.role}]</span></div>
+            <div class="text-[10px] ${blocked ? "text-red-400" : "text-green-400"}">${u.status.toUpperCase()}</div>
+          </div>
+          <div class="flex gap-1.5 text-[10px]">
+            <button class="adm-block-btn px-2 py-1 rounded ${blocked ? "bg-green-500/20 text-green-300" : "bg-amber-500/20 text-amber-300"} ${isSelf ? "opacity-40 cursor-not-allowed" : ""}" data-email="${u.email}" ${isSelf ? "disabled" : ""}>${blocked ? "UNBLOCK" : "BLOCK"}</button>
+            <button class="adm-rm-user px-2 py-1 rounded bg-red-500/20 text-red-300 ${isSelf ? "opacity-40 cursor-not-allowed" : ""}" data-email="${u.email}" ${isSelf ? "disabled" : ""}>REMOVE</button>
+          </div>
+        </div>`;
+      })
+      .join("");
+
+    document.querySelectorAll(".adm-block-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        try {
+          requireRole("ADMIN");
+          const target = state.users[b.dataset.email];
+          if (target && target.email !== currentUser) {
+            target.status = target.status === "blocked" ? "active" : "blocked";
+            saveState();
+            renderAll();
+          }
+        } catch (e) { alert(e.message); }
+      });
+    });
+
+    document.querySelectorAll(".adm-rm-user").forEach((b) => {
+      b.addEventListener("click", () => {
+        try {
+          requireRole("ADMIN");
+          if (b.dataset.email === currentUser) return;
+          delete state.users[b.dataset.email];
+          state.applications = state.applications.filter((a) => a.candidateEmail !== b.dataset.email);
+          saveState();
+          renderAll();
+        } catch (e) { alert(e.message); }
+      });
+    });
+
+    // Admin Issues Queue
+    document.getElementById("adm-issues-list").innerHTML = state.issues.length
+      ? state.issues
+          .map((iss) => `
+          <div class="p-2.5 rounded-lg bg-black/50 border border-white/10 space-y-1.5">
+            <div class="flex justify-between items-center">
+              <strong class="text-white">${iss.id} • ${iss.type}</strong>
+              <span class="text-[10px] text-gray-400">by ${iss.reporter}</span>
+            </div>
+            <p class="text-gray-300">${iss.description}</p>
+            <div class="flex gap-1.5 items-center">
+              <select class="adm-iss-sel bg-black border border-white/20 rounded px-2 py-1 text-white text-[10px]" data-id="${iss.id}">
+                ${["OPEN", "INVESTIGATING", "RESOLVED", "DISMISSED"].map((s) => `<option value="${s}" ${iss.status === s ? "selected" : ""}>${s}</option>`).join("")}
+              </select>
+            </div>
+          </div>`)
+          .join("")
+      : `<div class="text-gray-500">No reported issues.</div>`;
+
+    document.querySelectorAll(".adm-iss-sel").forEach((sel) => {
+      sel.addEventListener("change", () => {
+        try {
+          requireRole("ADMIN");
+          const iss = state.issues.find((x) => x.id === sel.dataset.id);
+          if (iss) iss.status = sel.value;
+          saveState();
+          renderAll();
+        } catch (e) { alert(e.message); }
+      });
+    });
+
+    // Admin Job Moderation
+    document.getElementById("adm-jobs-list").innerHTML = state.jobs
+      .map((j) => `
+        <div class="p-2.5 rounded-lg bg-black/50 border border-white/10 flex justify-between items-center gap-2">
+          <div>
+            <div class="text-white font-bold">${j.title}</div>
+            <div class="text-[10px] text-gray-400">${j.company} • Owner: ${j.owner}</div>
+          </div>
+          <button class="adm-del-job px-2 py-1 rounded bg-red-500/20 text-red-300 text-[10px]" data-id="${j.id}">DELETE JOB</button>
+        </div>`)
+      .join("");
+
+    document.querySelectorAll(".adm-del-job").forEach((b) => {
+      b.addEventListener("click", () => {
+        try {
+          requireRole("ADMIN");
+          state.jobs = state.jobs.filter((j) => j.id !== b.dataset.id);
+          state.applications = state.applications.filter((a) => a.jobId !== b.dataset.id);
+          saveState();
+          renderAll();
+        } catch (e) { alert(e.message); }
+      });
+    });
+
+    // Admin Application Moderation
+    document.getElementById("adm-apps-list").innerHTML = state.applications
+      .map((a) => `
+        <div class="p-2.5 rounded-lg bg-black/50 border border-white/10 flex justify-between items-center gap-2">
+          <div>
+            <div class="text-white font-bold">${a.candidateName} → ${a.jobId}</div>
+            <div class="text-[10px] text-gray-400">ATS ${a.score}% • ${a.status}</div>
+          </div>
+          <button class="adm-del-app px-2 py-1 rounded bg-red-500/20 text-red-300 text-[10px]" data-id="${a.id}">REMOVE</button>
+        </div>`)
+      .join("");
+
+    document.querySelectorAll(".adm-del-app").forEach((b) => {
+      b.addEventListener("click", () => {
+        try {
+          requireRole("ADMIN");
+          state.applications = state.applications.filter((a) => a.id !== b.dataset.id);
           saveState();
           renderAll();
         } catch (e) { alert(e.message); }
@@ -295,10 +514,16 @@ function runATS() {
 
 // --- AUTH ---
 function enterApp(email) {
+  const u = state.users[email];
+  if (!u || u.status === "blocked") {
+    document.getElementById("auth-msg").textContent = "Account is blocked by Platform Admin.";
+    return;
+  }
   currentUser = email;
   document.getElementById("auth-screen").classList.add("hidden");
   document.getElementById("app-screen").classList.remove("hidden");
-  document.querySelector('.nav-tab[data-view="jobs"]').click();
+  const defaultTab = u.role === "ADMIN" ? "admin" : u.role === "RECRUITER" ? "recruiter" : "jobs";
+  document.querySelector(`.nav-tab[data-view="${defaultTab}"]`).click();
   renderAll();
 }
 
@@ -342,6 +567,7 @@ document.getElementById("reg-form").addEventListener("submit", async (e) => {
     email,
     passHash: await sha256(document.getElementById("reg-pass").value),
     role,
+    status: "active",
     cv: "",
   };
   saveState();
@@ -357,7 +583,9 @@ document.querySelectorAll(".nav-tab").forEach((btn) => {
   btn.addEventListener("click", () => {
     const view = btn.dataset.view;
     const role = state?.users[currentUser]?.role;
-    if (view === "manage" && role !== "RECRUITER" && role !== "ADMIN") return;
+    if (view === "recruiter" && role !== "RECRUITER") return;
+    if (view === "admin" && role !== "ADMIN") return;
+    if ((view === "ats" || view === "interview") && role !== "CANDIDATE") return;
     document.querySelectorAll(".nav-tab").forEach((b) => {
       b.classList.remove("active");
       b.classList.add("text-gray-300");
@@ -390,22 +618,69 @@ document.getElementById("btn-save-cv").addEventListener("click", () => {
   } catch (e) { alert(e.message); }
 });
 
-// --- POST JOB ---
+// --- REPORT ISSUE ---
+document.getElementById("btn-submit-report").addEventListener("click", () => {
+  const msg = document.getElementById("rep-msg");
+  try {
+    const u = requireRole("CANDIDATE", "RECRUITER");
+    const type = document.getElementById("rep-type").value;
+    const desc = document.getElementById("rep-desc").value.trim();
+    if (!desc) throw new Error("Description is required.");
+    state.issueSeq += 1;
+    state.issues.unshift({
+      id: `ISS_${state.issueSeq}`,
+      type,
+      reporter: u.email,
+      description: desc,
+      date: new Date().toLocaleDateString(),
+      status: "OPEN",
+    });
+    document.getElementById("rep-desc").value = "";
+    saveState();
+    renderAll();
+    msg.textContent = "Report submitted to Admin queue.";
+  } catch (e) { msg.textContent = `Error: ${e.message}`; }
+});
+
+// --- RECRUITER POST / EDIT JOB ---
+function resetRecForm() {
+  document.getElementById("post-edit-id").value = "";
+  document.getElementById("post-title").value = "";
+  document.getElementById("post-company").value = "";
+  document.getElementById("post-loc").value = "";
+  document.getElementById("post-jd").value = "";
+  document.getElementById("rec-form-title").textContent = "POST NEW JOB";
+  document.getElementById("btn-post-job").textContent = "PUBLISH JOB";
+  document.getElementById("btn-cancel-edit").classList.add("hidden");
+}
+
+document.getElementById("btn-cancel-edit").addEventListener("click", resetRecForm);
+
 document.getElementById("btn-post-job").addEventListener("click", () => {
   const msg = document.getElementById("post-msg");
   try {
-    const u = requireRole("RECRUITER", "ADMIN");
+    const u = requireRole("RECRUITER");
+    const editId = document.getElementById("post-edit-id").value;
     const title = document.getElementById("post-title").value.trim();
     const company = document.getElementById("post-company").value.trim();
     const location = document.getElementById("post-loc").value.trim() || "Remote";
     const type = document.getElementById("post-type").value;
     const jd = document.getElementById("post-jd").value.trim();
     if (!title || !company || !jd) throw new Error("Title, company, and JD are required.");
-    state.jobSeq += 1;
-    state.jobs.unshift({ id: `JOB_${state.jobSeq}`, owner: u.email, company, title, location, type, jd });
+
+    if (editId) {
+      const job = state.jobs.find((j) => j.id === editId && j.owner === u.email);
+      if (!job) throw new Error("Job not found");
+      Object.assign(job, { title, company, location, type, jd });
+      msg.textContent = `Updated ${title}!`;
+    } else {
+      state.jobSeq += 1;
+      state.jobs.unshift({ id: `JOB_${state.jobSeq}`, owner: u.email, company, title, location, type, status: "OPEN", jd });
+      msg.textContent = `Published ${title}!`;
+    }
+    resetRecForm();
     saveState();
     renderAll();
-    msg.textContent = `Published ${title}!`;
   } catch (e) { msg.textContent = `Error: ${e.message}`; }
 });
 
