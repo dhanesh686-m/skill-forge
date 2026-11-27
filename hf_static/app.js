@@ -13,8 +13,7 @@ let currentUser = null;
 const localMailLog = [];
 
 function getBackendUrl() {
-  const el = document.getElementById("otp-api-url");
-  return (el ? el.value : "https://skill-forge-otp-backend.onrender.com").trim().replace(/\/+$/, "");
+  return "https://skill-forge-otp-backend.onrender.com";
 }
 
 async function triggerMail(event, recipients, payload = {}) {
@@ -708,7 +707,7 @@ document.getElementById("reg-form").addEventListener("submit", async (e) => {
   const email = document.getElementById("reg-email").value.trim().toLowerCase();
   const role = document.getElementById("reg-role").value;
   const otp = document.getElementById("reg-otp").value.trim();
-  const baseUrl = document.getElementById("otp-api-url").value.trim().replace(/\/+$/, "");
+  const baseUrl = getBackendUrl();
 
   if (state.users[email]) {
     msg.className = "font-mono text-xs text-red-400 min-h-[1rem] text-center";

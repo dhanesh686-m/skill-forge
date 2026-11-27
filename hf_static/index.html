@@ -76,19 +76,11 @@
         <option value="CANDIDATE">Candidate (Apply + Tailor CV + Mock Interview)</option>
         <option value="RECRUITER">Recruiter (Post Jobs + Manage Listings + Rank Applicants)</option>
       </select>
-      <div class="p-2.5 rounded-lg bg-black/50 border border-white/10 space-y-2">
-        <div class="flex justify-between items-center text-[10px] text-gray-400">
-          <span>BACKEND OTP VERIFICATION</span>
-          <span id="otp-backend-status" class="text-cyan-400">API</span>
-        </div>
-        <input id="otp-api-url" type="url" value="https://skill-forge-otp-backend.onrender.com" placeholder="OTP Backend URL (local or Render)"
-          class="w-full bg-black/80 border border-white/15 rounded px-2.5 py-1.5 text-[11px] text-gray-300">
-        <div class="flex gap-2">
-          <button id="btn-send-otp" type="button"
-            class="px-3 py-2 rounded-lg bg-amber-400 text-black font-bold hover:bg-amber-300 shrink-0">SEND OTP</button>
-          <input id="reg-otp" type="text" maxlength="6" placeholder="Enter 6-digit OTP"
-            class="w-full bg-black/80 border border-white/15 rounded-lg px-3 py-2 text-white">
-        </div>
+      <div class="flex gap-2">
+        <button id="btn-send-otp" type="button"
+          class="px-3 py-2 rounded-lg bg-amber-400 text-black font-bold hover:bg-amber-300 shrink-0">SEND OTP</button>
+        <input id="reg-otp" type="text" maxlength="6" placeholder="Enter 6-digit OTP"
+          class="w-full bg-black/80 border border-white/15 rounded-lg px-3 py-2 text-white">
       </div>
       <button type="submit" class="w-full py-2.5 rounded-lg bg-cyan-500 text-black font-bold hover:bg-cyan-400">VERIFY
         OTP &amp; CREATE ACCOUNT</button>
