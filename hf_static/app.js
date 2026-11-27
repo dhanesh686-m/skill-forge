@@ -575,36 +575,35 @@ function enterApp(email) {
   renderAll();
 }
 
-document.getElementById("auth-tab-login").addEventListener("click", () => {
-  document.getElementById("login-form").classList.remove("hidden");
-  document.getElementById("reg-form").classList.add("hidden");
-  document.getElementById("auth-tab-login").className = "py-2 rounded-lg bg-green-500 text-black font-bold";
-  document.getElementById("auth-tab-reg").className = "py-2 rounded-lg text-gray-300";
+function showAuthView(view) {
+  document.getElementById("login-form").classList.toggle("hidden", view !== "login");
+  document.getElementById("reg-form").classList.toggle("hidden", view !== "reg");
+  document.getElementById("forgot-form").classList.toggle("hidden", view !== "forgot");
+  document.getElementById("auth-tab-login").className =
+    view === "login" || view === "forgot"
+      ? "py-2 rounded-lg bg-green-500 text-black font-bold"
+      : "py-2 rounded-lg text-gray-300";
+  document.getElementById("auth-tab-reg").className =
+    view === "reg"
+      ? "py-2 rounded-lg bg-cyan-500 text-black font-bold"
+      : "py-2 rounded-lg text-gray-300";
+  document.getElementById("auth-msg").textContent = "";
+}
+
+document.getElementById("auth-tab-login").addEventListener("click", () => showAuthView("login"));
+document.getElementById("auth-tab-reg").addEventListener("click", () => showAuthView("reg"));
+
+document.getElementById("btn-forgot-open").addEventListener("click", () => {
+  showAuthView("forgot");
+  const typedEmail = document.getElementById("login-email").value.trim().toLowerCase();
+  if (typedEmail) document.getElementById("forgot-email").value = typedEmail;
 });
 
-document.getElementById("auth-tab-reg").addEventListener("click", () => {
-  document.getElementById("reg-form").classList.remove("hidden");
-  document.getElementById("login-form").classList.add("hidden");
-  document.getElementById("auth-tab-reg").className = "py-2 rounded-lg bg-cyan-500 text-black font-bold";
-  document.getElementById("auth-tab-login").className = "py-2 rounded-lg text-gray-300";
-});
+document.getElementById("btn-back-login").addEventListener("click", () => showAuthView("login"));
 
-document.getElementById("login-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const email = document.getElementById("login-email").value.trim().toLowerCase();
-  const pw = await sha256(document.getElementById("login-pass").value);
-  const u = state.users[email];
-  if (!u || u.passHash !== pw) {
-    document.getElementById("auth-msg").textContent = "Invalid credentials.";
-    return;
-  }
-  enterApp(email);
-});
-
-document.getElementById("btn-send-otp").addEventListener("click", async () => {
+async function requestOtpForEmail(email) {
   const msg = document.getElementById("auth-msg");
-  const email = document.getElementById("reg-email").value.trim().toLowerCase();
-  const baseUrl = document.getElementById("otp-api-url").value.trim().replace(/\/+$/, "");
+  const baseUrl = getBackendUrl();
   try {
     if (!email || !email.includes("@")) throw new Error("Enter a valid email first.");
     msg.className = "font-mono text-xs text-cyan-300 min-h-[1rem] text-center";
@@ -623,6 +622,83 @@ document.getElementById("btn-send-otp").addEventListener("click", async () => {
   } catch (err) {
     msg.className = "font-mono text-xs text-red-400 min-h-[1rem] text-center";
     msg.textContent = `Backend OTP error: ${err.message} (Run backend/otp_server.py or set Render URL)`;
+  }
+}
+
+document.getElementById("login-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const email = document.getElementById("login-email").value.trim().toLowerCase();
+  const pw = await sha256(document.getElementById("login-pass").value);
+  const u = state.users[email];
+  if (!u || u.passHash !== pw) {
+    document.getElementById("auth-msg").className = "font-mono text-xs text-red-400 min-h-[1rem] text-center";
+    document.getElementById("auth-msg").textContent = "Invalid credentials.";
+    return;
+  }
+  enterApp(email);
+});
+
+document.getElementById("btn-send-otp").addEventListener("click", () => {
+  requestOtpForEmail(document.getElementById("reg-email").value.trim().toLowerCase());
+});
+
+document.getElementById("btn-forgot-otp").addEventListener("click", () => {
+  const email = document.getElementById("forgot-email").value.trim().toLowerCase();
+  const msg = document.getElementById("auth-msg");
+  if (!state.users[email]) {
+    msg.className = "font-mono text-xs text-red-400 min-h-[1rem] text-center";
+    msg.textContent = "No account found for this email.";
+    return;
+  }
+  requestOtpForEmail(email);
+});
+
+document.getElementById("forgot-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("auth-msg");
+  const email = document.getElementById("forgot-email").value.trim().toLowerCase();
+  const otp = document.getElementById("forgot-otp").value.trim();
+  const newPass = document.getElementById("forgot-new-pass").value;
+  const confirmPass = document.getElementById("forgot-confirm-pass").value;
+  const u = state.users[email];
+
+  if (!u) {
+    msg.className = "font-mono text-xs text-red-400 min-h-[1rem] text-center";
+    msg.textContent = "No account found for this email.";
+    return;
+  }
+  if (u.status === "blocked") {
+    msg.className = "font-mono text-xs text-red-400 min-h-[1rem] text-center";
+    msg.textContent = "Account is blocked by Platform Admin.";
+    return;
+  }
+  if (newPass.length < 4 || newPass !== confirmPass) {
+    msg.className = "font-mono text-xs text-red-400 min-h-[1rem] text-center";
+    msg.textContent = "Passwords must match and be at least 4 characters.";
+    return;
+  }
+  try {
+    if (!otp) throw new Error("Click SEND RESET OTP and enter the 6-digit code.");
+    const res = await fetch(`${getBackendUrl()}/api/otp/verify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, otp }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.verified) throw new Error(data.detail || "OTP verification failed");
+
+    u.passHash = await sha256(newPass);
+    saveState();
+    triggerMail("PASSWORD_RESET", [email], { name: u.name });
+    document.getElementById("forgot-form").reset();
+    showAuthView("login");
+    document.getElementById("login-email").value = email;
+    document.getElementById("login-pass").value = "";
+    msg.className = "font-mono text-xs text-green-400 min-h-[1rem] text-center";
+    msg.textContent = "Password reset successful! Sign in with your new password.";
+  } catch (err) {
+    msg.className = "font-mono text-xs text-red-400 min-h-[1rem] text-center";
+    msg.textContent = `Reset Error: ${err.message}`;
   }
 });
 

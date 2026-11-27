@@ -106,6 +106,10 @@ def _format_event_email(event: str, p: Dict) -> tuple[str, str]:
             f"Listing Removed by Admin: {p.get('title', '')}",
             f"Your job listing '{p.get('title', '')}' was removed during platform moderation.",
         ),
+        "PASSWORD_RESET": (
+            "Password Reset Confirmed — SKILL-FORGE AI",
+            f"Hi {p.get('name', 'there')},\nYour SKILL-FORGE AI account password was successfully reset via OTP verification.\nIf you did not initiate this change, contact Platform Admin immediately.",
+        ),
     }
     return templates.get(event, (f"SKILL-FORGE Update: {event}", str(p)))
 
